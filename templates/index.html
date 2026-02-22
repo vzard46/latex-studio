@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LaTeX Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/stex/stex.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+
+<body>
+
+  <header id="navbar">
+    <div class="nav-left">
+      <div class="logo">
+        <img src="/static/logo.png" alt="LaTeX Studio" class="logo-img" />
+      </div>
+    </div>
+    <div class="nav-right">
+      <div id="status-pill">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-label">Ready</span>
+      </div>
+      <button class="btn btn-ghost" id="downloadBtn">
+        <svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.8"
+          stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7.5 1v9M4 7l3.5 3.5L11 7" />
+          <path d="M1 12h13" />
+        </svg>
+        Download
+      </button>
+      <button class="btn btn-primary" id="compileBtn">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
+          <polygon points="3,1 13,7 3,13" />
+        </svg>
+        Compile
+      </button>
+    </div>
+  </header>
+
+  <div id="file-bar">
+    <span class="file-chip">
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="#94A3B8" stroke-width="1.5">
+        <path d="M2 1h5l3 3v7H2z" />
+        <path d="M7 1v3h3" />
+      </svg>
+      main.tex
+    </span>
+  </div>
+
+  <main id="workspace">
+    <section class="pane" id="editor-pane">
+      <textarea id="editor"></textarea>
+    </section>
+    <div id="resize-handle"></div>
+    <section class="pane" id="preview-pane">
+      <div id="preview-placeholder">
+        <div class="placeholder-icon">
+          <svg viewBox="0 0 64 64" fill="none" width="56" height="56">
+            <rect x="8" y="4" width="40" height="52" rx="4" fill="#1E293B" stroke="#334155" stroke-width="2" />
+            <rect x="16" y="16" width="24" height="2.5" rx="1.25" fill="#334155" />
+            <rect x="16" y="23" width="20" height="2.5" rx="1.25" fill="#334155" />
+            <rect x="16" y="30" width="22" height="2.5" rx="1.25" fill="#334155" />
+            <rect x="16" y="37" width="16" height="2.5" rx="1.25" fill="#334155" />
+          </svg>
+        </div>
+        <p class="placeholder-title">No preview yet</p>
+        <p class="placeholder-sub">Click <strong>Compile</strong> to generate your PDF</p>
+        <kbd>Ctrl</kbd><span style="color:#475569;font-size:.8rem"> + </span><kbd>Enter</kbd>
+      </div>
+      <div id="pdf-loading">
+        <div class="pdf-spinner"></div>
+        <span>Loading PDF…</span>
+      </div>
+      <iframe id="pdf-frame" title="PDF Preview" style="display:none"></iframe>
+    </section>
+  </main>
+
+  <div id="log-drawer">
+    <div id="log-header">
+      <span>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#F87171" stroke-width="1.8"
+          stroke-linecap="round">
+          <circle cx="7" cy="7" r="6" />
+          <path d="M7 4v3M7 10h.01" />
+        </svg>
+        Compilation Errors
+      </span>
+      <button id="log-close">✕</button>
+    </div>
+    <pre id="log-body"></pre>
+  </div>
+
+  <div id="toast" role="alert"></div>
+
+  <script>
+    const cm = CodeMirror.fromTextArea(document.getElementById("editor"), {
+      mode: "stex", theme: "dracula", lineNumbers: true, lineWrapping: true,
+      tabSize: 2, autofocus: true, matchBrackets: true, autoCloseBrackets: true,
+      extraKeys: { "Ctrl-Enter": () => compile(), "Cmd-Enter": () => compile() }
+    });
+    cm.setValue("");
+
+    // Resize
+    const workspace = document.getElementById("workspace");
+    const editorPane = document.getElementById("editor-pane");
+    const previewPane = document.getElementById("preview-pane");
+    let isResizing = false;
+    document.getElementById("resize-handle").addEventListener("mousedown", () => {
+      isResizing = true;
+      document.body.style.cursor = "col-resize";
+      document.body.style.userSelect = "none";
+    });
+    document.addEventListener("mousemove", e => {
+      if (!isResizing) return;
+      const rect = workspace.getBoundingClientRect();
+      const pct = Math.max(20, Math.min(80, ((e.clientX - rect.left) / rect.width) * 100));
+      editorPane.style.width = pct + "%";
+      previewPane.style.width = (100 - pct) + "%";
+      cm.refresh();
+    });
+    document.addEventListener("mouseup", () => {
+      isResizing = false;
+      document.body.style.cursor = document.body.style.userSelect = "";
+    });
+
+    // Status
+    const statusDot = document.getElementById("status-dot");
+    const statusLabel = document.getElementById("status-label");
+    const setStatus = (s, m) => { statusDot.className = "status-dot " + s; statusLabel.textContent = m; };
+
+    // Toast
+    const toastEl = document.getElementById("toast");
+    let toastTimer;
+    function showToast(msg, type = "info") {
+      clearTimeout(toastTimer);
+      toastEl.textContent = msg;
+      toastEl.className = "show " + type;
+      toastTimer = setTimeout(() => toastEl.className = "", 3500);
+    }
+
+    // Log drawer
+    const logDrawer = document.getElementById("log-drawer");
+    const logBody = document.getElementById("log-body");
+    document.getElementById("log-close").addEventListener("click", () => logDrawer.classList.remove("visible"));
+    const showLog = t => { logBody.textContent = t; logDrawer.classList.add("visible"); };
+    const hideLog = () => logDrawer.classList.remove("visible");
+
+    // PDF loading overlay
+    const pdfLoading = document.getElementById("pdf-loading");
+    const showPdfLoading = () => pdfLoading.classList.add("visible");
+    const hidePdfLoading = () => pdfLoading.classList.remove("visible");
+
+    // Compile
+    const compileBtn = document.getElementById("compileBtn");
+    const placeholder = document.getElementById("preview-placeholder");
+    const pdfFrame = document.getElementById("pdf-frame");
+    let isCompiling = false;
+
+    async function compile() {
+      if (isCompiling) return;
+      const code = cm.getValue().trim();
+      if (!code) { showToast("Editor is empty!", "error"); return; }
+
+      isCompiling = true;
+      setStatus("compiling", "Compiling…");
+      compileBtn.disabled = true;
+      compileBtn.classList.add("loading");
+      hideLog();
+
+      try {
+        const res = await fetch("/compile", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+        if (!res.ok) throw new Error("Server error " + res.status);
+        const data = await res.json();
+
+        if (data.success) {
+          showPdfLoading();
+          const blob = await (await fetch("/pdf?t=" + Date.now(), { cache: "no-store" })).blob();
+          const blobUrl = URL.createObjectURL(blob);
+          if (pdfFrame._blobUrl) URL.revokeObjectURL(pdfFrame._blobUrl);
+          pdfFrame._blobUrl = blobUrl;
+
+          pdfFrame.src = "about:blank";
+          await new Promise(r => setTimeout(r, 60));
+          placeholder.style.display = "none";
+          pdfFrame.style.display = "block";
+          pdfFrame.src = blobUrl;
+          pdfFrame.onload = () => { hidePdfLoading(); pdfFrame.onload = null; };
+          setTimeout(hidePdfLoading, 4000);
+
+          setStatus("ok", "Compiled ✓");
+          showToast("Compilation successful!", "success");
+        } else {
+          hidePdfLoading();
+          setStatus("err", "Error");
+          showLog(data.log || "Unknown error.");
+          showToast("Compilation failed — see log.", "error");
+        }
+      } catch (err) {
+        hidePdfLoading();
+        setStatus("err", "Failed");
+        showLog("Request failed: " + err.message);
+        showToast("Network error.", "error");
+      } finally {
+        isCompiling = false;
+        compileBtn.disabled = false;
+        compileBtn.classList.remove("loading");
+      }
+    }
+
+    compileBtn.addEventListener("click", compile);
+
+    // Download
+    document.getElementById("downloadBtn").addEventListener("click", () => {
+      if (pdfFrame._blobUrl) {
+        Object.assign(document.createElement("a"), { href: pdfFrame._blobUrl, download: "output.pdf" }).click();
+      } else {
+        showToast("Compile first!", "error");
+      }
+    });
+  </script>
+</body>
+
+</html>
